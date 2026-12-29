@@ -22,6 +22,7 @@ The database upgrades itself on the first start. **Make a backup first** (`pg_du
 - **Far fewer disk writes.** Nothing is written while nothing is new, and seven unused indexes are gone.
 - **Docker image** is Alpine-based: 148 MB, was 442 MB. The health check no longer starts Python.
 - A failed batch is retried on the next check instead of being lost.
+- Default scoring model is `openai/gpt-oss-120b`; OpenRouter retired its free variant.
 
 ### Fixed
 - Price history was never recorded. Now every price or size change is.

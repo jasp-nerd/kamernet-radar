@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     # ── AI scoring (OpenRouter) ──
     openrouter_api_key: str | None = None
-    openrouter_model: str = "openai/gpt-oss-120b:free"
+    openrouter_model: str = "openai/gpt-oss-120b"
     openrouter_fallback_model: str = "deepseek/deepseek-v3.2"
 
     decision_model: str = Field(
