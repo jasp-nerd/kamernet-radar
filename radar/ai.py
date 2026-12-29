@@ -13,7 +13,8 @@ from radar.profile import Profile
 
 log = logging.getLogger(__name__)
 
-ENERGY_LABELS = {1: "A++", 2: "A+", 3: "A", 4: "B", 5: "C", 6: "D", 7: "E", 8: "F", 9: "G"}
+# As rendered on kamernet.nl: id 1 is "unknown", not the best label.
+ENERGY_LABELS = {2: "A", 3: "B", 4: "C", 5: "D", 6: "E", 7: "F", 8: "G"}
 TYPE_LABELS = {
     1: "Room (shared house)",
     2: "Apartment",
@@ -21,7 +22,7 @@ TYPE_LABELS = {
     8: "Anti-squat",
     16: "Student housing",
 }
-FURNISHING_LABELS = {1: "Unfurnished", 2: "Unfurnished", 3: "Semi-furnished", 4: "Furnished"}
+FURNISHING_LABELS = {1: "Bare (no flooring)", 2: "Unfurnished", 3: "Semi-furnished", 4: "Furnished"}
 
 
 def _listing_data_block(listing: dict) -> str:

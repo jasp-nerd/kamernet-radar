@@ -15,7 +15,7 @@ SAMPLE_LISTING = {
     "furnishingId": 4,
     "num_rooms": 2,
     "num_bedrooms": 1,
-    "energy_label_id": 4,  # B
+    "energy_label_id": 3,  # B
     "pets_allowed": False,
     "smoking_allowed": False,
     "registration_allowed": True,

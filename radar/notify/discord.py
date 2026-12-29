@@ -148,6 +148,9 @@ def format_listing(listing: dict) -> DiscordEmbed:
             score_text += f"\n{reasoning}"
         embed.add_embed_field(name="🤖 AI Score", value=score_text, inline=False)
 
+    if notes := listing.get("warnings"):
+        embed.add_embed_field(name="⚠️ Check this", value="\n".join(notes)[:1000], inline=False)
+
     badges = []
     if listing.get("isNewAdvert"):
         badges.append("🆕 **NEW**")

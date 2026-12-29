@@ -23,13 +23,17 @@ Finding a place to rent on [Kamernet.nl](https://kamernet.nl) is brutal. Good li
 
 ## What it does
 
-- 🔍 **Polite, robots.txt-compliant scraping.** Public HTML pages only, rate-limited, with a transparent User-Agent.
+- 🔍 **Polite, robots.txt-compliant scraping.** Public pages only, rate-limited, slower at night, with a transparent User-Agent.
+- 🪶 **Tiny footprint.** About 14 MB of memory while watching. See [How it stays small](#how-it-stays-small).
 - 🤖 **LLM scoring 0–100** via [OpenRouter](https://openrouter.ai) (free models work). Rubrics live in editable YAML.
+- 🙋 **Skips ads that exclude you.** Say who you are (gender, student or working, age, registration, Dutch) and listings that rule you out are stored but not sent.
+- 🏷️ **Reads the small print.** A decision model spots "women only", "no registration" or "Dutch speakers only" in the text, for about $0.015 per thousand ads.
+- ⚠️ **Warns before you reply.** Deposits above the legal two months, no registration, extra monthly costs, and rooms listed with the size of the whole flat.
 - 📬 **Notify anywhere.** Native Discord rich embeds, Telegram with a password-gated subscriber flow, or Apprise for 100+ channels.
 - 🎯 **Preset profiles.** `student-amsterdam`, `young-professional-randstad`, `family-utrecht`, `generic`. Copy and tweak.
 - 📊 **Optional Next.js dashboard.** Filter, sort, chart, and drill into listings. Runs locally.
 - 🐳 **Docker-first.** `docker compose up` and you're running.
-- 🗃️ **Postgres-backed.** Full listing history, price snapshots, scrape audit log.
+- 🗃️ **Postgres-backed.** Full listing history, price changes, when an ad really went offline, and daily market totals for the whole country. Export it all with `radar export`.
 
 ## Quick start
 
@@ -101,8 +105,39 @@ Environment variables (or `.env`) control behavior. Full list with comments: **[
 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_PASSWORD`  |    ✖️    | Telegram bot with `/start <password>` subscription.             |
 | `APPRISE_URLS`                              |    ✖️    | Any of 100+ channels (Slack, ntfy, WhatsApp, email, Pushover).  |
 | `CHECK_INTERVAL_MIN/MAX`                    |    ✖️    | Seconds between checks (randomized, default 50-70).             |
+| `QUIET_HOURS` / `QUIET_INTERVAL`            |    ✖️    | Check every 10 minutes from 20:00 to 08:00 (default).           |
+| `SWEEP_HOURS`                               |    ✖️    | Hours between sitemap sweeps (default 6).                       |
+| `DECISION_MODEL`                            |    ✖️    | OpenRouter decision model that reads facts from the text.       |
 
 Configure at least one notification channel, otherwise listings go to the database silently. None are required.
+
+## Commands
+
+| Command                         | What it does                                                              |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `radar run`                     | Watch forever. `--once` for one check, `--dry-run` to change nothing.     |
+| `radar sweep`                   | Compare the database with Kamernet's sitemap now.                         |
+| `radar tag`                     | Read facts from descriptions stored before you had an API key.            |
+| `radar export --format csv`     | Dump all listings. Landlord names and house numbers are left out.         |
+| `radar init-db`                 | Create or upgrade the database. Also happens on every start.              |
+
+Run them as `python -m radar <command>`, or `docker compose run --rm scraper <command>`.
+
+## How it stays small
+
+Radar is two programs. The **watcher** runs all day, uses only Python's standard library, and polls page 1. When it sees something new it starts a **worker**, which loads the database driver, the AI client and the notifiers, does the job, and exits. While nothing is new, nothing is written to disk.
+
+Every six hours the worker reads Kamernet's [listings sitemap](https://kamernet.nl/sitemap/listings): one 110 KB request that names every live ad in the country. That is how Radar knows when an ad really went offline, instead of guessing from page 1.
+
+### Kamernet quirks we learned the hard way
+
+- `maxRent`, `minSize` and `radius` in search URLs are ids, not euros, m² or km. Invalid values are ignored without an error.
+- Times have no timezone and are Amsterdam local time. Landlord dates are `DD/MM/YYYY`, everything else is ISO.
+- Energy label id 1 means "unknown". A starts at 2.
+- `agencyFee` is what the site shows as extra monthly costs.
+- About a third of Amsterdam "rooms" list the size of the whole home, so price per m² needs care.
+- New ads are checked by staff first. Almost nothing is published between 20:00 and 08:00.
+- Around one in four ads is a repost of an earlier one under a new id.
 
 ## Scoring profiles
 
@@ -156,8 +191,8 @@ See **[`CONTRIBUTING.md`](./CONTRIBUTING.md)** for dev setup and the roadmap.
 
 This project is **not affiliated with Kamernet B.V.** Use it for personal, educational, non-commercial purposes.
 
-- The scraper respects [Kamernet's `robots.txt`](https://kamernet.nl/robots.txt). It hits the public HTML search pages and avoids the disallowed API endpoints (`/SearchRooms/GetRooms`, `/ajax/`, etc.). Pull requests that weaken this get rejected.
-- The scraper rate-limits requests with jittered intervals (default 50–70s).
+- The scraper respects [Kamernet's `robots.txt`](https://kamernet.nl/robots.txt). It reads public pages, the data behind them and the sitemap, and avoids the disallowed API endpoints (`/SearchRooms/GetRooms`, `/ajax/`, etc.). Pull requests that weaken this get rejected.
+- The scraper rate-limits requests with jittered intervals (default 50–70s, ten minutes at night).
 - You are responsible for complying with Kamernet's Terms of Service and applicable law (including EU GDPR if you process personal data).
 - Use a transparent User-Agent with a link back to this repo (default template in `.env.example`).
 

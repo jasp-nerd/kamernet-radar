@@ -61,6 +61,15 @@ search:
   # 16 = Student housing
   listing_types: [1, 2, 4, 8, 16]
 
+# Optional. Who is looking. Listings that explicitly exclude this person are stored but
+# not sent. Ads that say nothing about it always get through.
+tenant:
+  gender: any               # any | male | female
+  status: any               # any | student | working
+  age: 0                    # 0 = don't check
+  needs_registration: false # skip ads where you cannot register (BRP)
+  speaks_dutch: true        # false = skip "Dutch speakers only"
+
 scoring_prompt: |
   <free-form prompt, one multi-line string>
 

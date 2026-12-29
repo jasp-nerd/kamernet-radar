@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     openrouter_model: str = "openai/gpt-oss-120b:free"
     openrouter_fallback_model: str = "deepseek/deepseek-v3.2"
 
+    decision_model: str = Field(
+        default="subquadratic/subq-snap-1.3",
+        description="OpenRouter decision model that reads facts from the description. Empty to disable.",
+    )
+
     # ── Notifications: Discord (native rich embeds) ──
     discord_webhook_url: str | None = None
 
@@ -52,6 +57,12 @@ class Settings(BaseSettings):
     # ── Scraper scheduling ──
     check_interval_min: int = 50
     check_interval_max: int = 70
+    quiet_hours: str = Field(
+        default="20-8",
+        description="Amsterdam hours in which Kamernet hardly publishes anything. Empty to disable.",
+    )
+    quiet_interval: int = 600
+    sweep_hours: float = Field(default=6, description="Hours between sitemap sweeps. 0 to disable.")
 
     # ── Profile ──
     profile: str = Field(
@@ -60,7 +71,9 @@ class Settings(BaseSettings):
     )
 
     # ── User agent ──
-    user_agent: str = "Mozilla/5.0 (compatible; KamernetRadar/1.0; +https://github.com/jasp/kamernet-radar)"
+    user_agent: str = (
+        "Mozilla/5.0 (compatible; KamernetRadar/2.0; +https://github.com/jasp-nerd/kamernet-radar)"
+    )
 
 
 def load_settings() -> Settings:

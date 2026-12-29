@@ -70,16 +70,14 @@ export function furnishingLabel(id: number | null): string {
 }
 
 const ENERGY_MAP: Record<number, string> = {
-  1: "A+++",
-  2: "A++",
-  3: "A+",
-  4: "A",
-  5: "B",
-  6: "C",
-  7: "D",
-  8: "E",
-  9: "F",
-  10: "G",
+  // As rendered on kamernet.nl. Id 1 means "unknown".
+  2: "A",
+  3: "B",
+  4: "C",
+  5: "D",
+  6: "E",
+  7: "F",
+  8: "G",
 };
 
 export function energyLabel(id: number | null): string {

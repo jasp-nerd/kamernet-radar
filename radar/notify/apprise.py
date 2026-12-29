@@ -63,6 +63,9 @@ class AppriseNotifier:
             if reasoning:
                 body_lines.append("")
                 body_lines.append(reasoning)
+            if notes := listing.get("warnings"):
+                body_lines.append("")
+                body_lines.extend(f"⚠️ {note}" for note in notes)
             body_lines.append("")
             body_lines.append(url)
 

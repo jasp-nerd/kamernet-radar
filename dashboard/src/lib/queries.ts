@@ -390,7 +390,7 @@ export async function getMarketPulse(): Promise<MarketPulse> {
 
   const [runs] = await sql`
     SELECT
-      COUNT(*) FILTER (WHERE started_at >= NOW() - INTERVAL '24 hours')::int as scrape_runs_24h,
+      COALESCE(SUM(checks) FILTER (WHERE started_at >= NOW() - INTERVAL '24 hours'), 0)::int as scrape_runs_24h,
       MAX(started_at) as last_run_at
     FROM scrape_runs
   `;

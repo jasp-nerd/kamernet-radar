@@ -4,6 +4,10 @@ from radar.fetch import (
     _min_size_param,
     _radius_param,
     build_search_url,
+    enrich,
+    extract_object,
+    fetch_sitemap,
+    parse_details,
 )
 from radar.profile import SearchConfig
 
@@ -71,3 +75,54 @@ def test_apply_profile_filters_keeps_items_missing_fields():
     listings = [{"listingType": 2, "totalRentalPrice": None, "surfaceArea": None}]
     sc = SearchConfig(listing_types=[2], max_rent=1000, min_size=30)
     assert _apply_profile_filters(listings, sc) == listings
+
+
+class _Client:
+    def __init__(self, body):
+        self.body = body
+
+    def get(self, url):
+        return self.body.encode()
+
+
+def test_extract_object_ignores_the_rest_of_the_page():
+    page = '<script>{"translations":{"a":"}"},"listingDetails":{"listingId":7,"t":"} {"},"x":1}</script> trailing'
+    assert extract_object(page, "listingDetails") == {"listingId": 7, "t": "} {"}
+    assert extract_object(page, "nope") is None
+    assert extract_object('"listingDetails":null', "listingDetails") is None
+
+
+def test_parse_details_decodes_kamernet_ids():
+    details = parse_details(
+        {
+            "listingId": 7, "candidateStatusId": [1, 2, 4], "housematesNumberId": 4, "showerId": 1,
+            "kitchenId": 2, "agencyFee": 140, "imageList": ["a", "b"], "videoIdList": [],
+        }
+    )  # fmt: skip
+    assert details["tenant_status"] == 7
+    assert details["housemates"] == 3
+    assert (details["shared_bathroom"], details["shared_kitchen"]) == (True, False)
+    assert details["extra_costs"] == 140
+    assert (details["photo_count"], details["has_video"]) == (2, False)
+
+
+def test_enrich_keeps_search_values_and_survives_missing_details():
+    listing = {"listingId": 7, "streetSlug": "damrak", "city": "Amsterdam", "totalRentalPrice": 900}
+    page = '"listingDetails":{"listingId":7,"computedCityName":"x","totalRentalPrice":950,"deposit":5}'
+    merged = enrich(listing, _Client(page))
+    assert (merged["city"], merged["totalRentalPrice"], merged["deposit"]) == ("Amsterdam", 900, 5)
+    assert enrich(listing, _Client("<html>")) == listing
+
+
+def test_sitemap_uses_each_listing_once():
+    def entry(url, alternate=""):
+        return f"<url><loc>{url}</loc>{alternate}<lastmod>2026-12-20T09:26:27Z</lastmod></url>"
+
+    nl = "https://kamernet.nl/huren/kamer-berkel-enschot/craenweide/kamer-1762902"
+    squat = "https://kamernet.nl/huren/anti-kraak-landgraaf/poststraat/anti-kraak-2424622"
+    alternate = f'<xhtml:link rel="alternate" hreflang="nl" href="{nl}"/>'
+    english = entry("https://kamernet.nl/en/for-rent/room-berkel-enschot/craenweide/room-1762902", alternate)
+    live = fetch_sitemap(_Client(english + entry(nl, alternate) + entry(squat)))
+    assert set(live) == {1762902, 2424622}
+    assert live[1762902]["city_slug"] == "berkel-enschot"
+    assert live[2424622]["type"] == 8

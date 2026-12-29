@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 import requests
@@ -107,6 +108,17 @@ class TelegramNotifier:
                 else:
                     self._send(chat_id, "You weren't subscribed.")
 
+        self._acknowledge()
+
+    def _acknowledge(self) -> None:
+        """Tell Telegram these updates are handled, since this process exits right after."""
+        with contextlib.suppress(requests.RequestException):
+            requests.get(
+                f"https://api.telegram.org/bot{self.bot_token}/getUpdates",
+                params={"offset": self._last_update_id + 1, "limit": 1, "timeout": 0},
+                timeout=10,
+            )
+
     # ── Outbound ──
 
     def send_listings(self, listings: list[dict]) -> None:
@@ -130,11 +142,15 @@ class TelegramNotifier:
             title = listing.get("detailed_title") or listing.get("street") or "Unknown"
             reasoning = listing.get("ai_score_reasoning") or ""
 
+            notes = "".join(f"⚠️ {note}\n" for note in listing.get("warnings") or [])
+            notes = notes + "\n" if notes else ""
+
             text = (
                 f"🏠 <b>High-scoring listing: {score}/100</b>\n\n"
                 f"<b>{title}</b>\n"
                 f"💰 €{price}/mo  |  📐 {area}m²  |  📍 {city}\n\n"
                 f"💡 <i>{reasoning}</i>\n\n"
+                f"{notes}"
                 f'🔗 <a href="{url}">View on Kamernet</a>'
             )
 

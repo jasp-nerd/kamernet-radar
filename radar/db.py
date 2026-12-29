@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 try:
     import psycopg
@@ -19,22 +20,39 @@ except ImportError:
 log = logging.getLogger(__name__)
 
 
-def _parse_dt(value: str | None) -> str | None:
+SCHEMA_VERSION = 2
+AMSTERDAM = ZoneInfo("Europe/Amsterdam")
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    """Parse a Kamernet timestamp.
+
+    Two quirks: times carry no timezone but are Amsterdam local time, and landlord dates
+    come as DD/MM/YYYY while everything else is ISO 8601.
+    """
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat()
+        if value[2:3] == "/":
+            parsed = datetime.strptime(value[:10], "%d/%m/%Y")
+        else:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=AMSTERDAM)
 
 
-def _parse_date(value: str | None) -> str | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00")).strftime("%Y-%m-%d")
-    except ValueError:
-        return None
+def _parse_date(value: str | None) -> date | None:
+    parsed = _parse_dt(value)
+    return parsed.date() if parsed else None
+
+
+_PLAIN_COLUMNS = (
+    "latitude", "longitude", "tenant_gender", "tenant_status", "tenant_languages", "housemates",
+    "housemates_gender", "ideal_period", "extra_costs", "registration_cost", "wws_points",
+    "shared_bathroom", "shared_kitchen", "living_room", "internet", "photo_count", "has_video",
+    "landlord_id", "landlord_type",
+)  # fmt: skip
 
 
 def _listing_to_params(listing: dict) -> dict:
@@ -69,9 +87,11 @@ def _listing_to_params(listing: dict) -> dict:
         "thumbnail_url": listing.get("thumbnailUrl"),
         "full_preview_image_url": listing.get("resizedFullPreviewImageUrl")
         or listing.get("fullPreviewImageUrl"),
-        "additional_images": json.dumps(listing.get("additional_images") or []),
+        "additional_images": json.dumps(listing["additional_images"])
+        if listing.get("additional_images")
+        else None,
         "landlord_name": listing.get("landlord_name"),
-        "landlord_verified": bool(listing.get("landlord_verified", False)),
+        "landlord_verified": listing.get("landlord_verified"),
         "landlord_response_rate": listing.get("landlord_response_rate"),
         "landlord_response_time": listing.get("landlord_response_time"),
         "landlord_member_since": _parse_dt(listing.get("landlord_member_since")),
@@ -79,55 +99,43 @@ def _listing_to_params(listing: dict) -> dict:
         "landlord_active_listings": listing.get("landlord_active_listings"),
         "create_date": _parse_dt(listing.get("create_date") or listing.get("createDate")),
         "publish_date": _parse_dt(listing.get("publish_date") or listing.get("publishDate")),
-        "is_new_advert": bool(listing.get("isNewAdvert", False)),
-        "is_top_advert": bool(listing.get("isTopAdvert", False)),
+        "is_new_advert": listing.get("isNewAdvert"),
+        "is_top_advert": listing.get("isTopAdvert"),
+        "viewing_date": _parse_date(listing.get("viewing_date")),
+        "details_at": datetime.now(AMSTERDAM) if listing.get("has_details") else None,
+        "tags": json.dumps(listing["tags"]) if listing.get("tags") is not None else None,
+        **{column: listing.get(column) for column in _PLAIN_COLUMNS},
     }
 
 
-UPSERT_SQL = """
-INSERT INTO listings (
-    listing_id, street, city, city_slug, street_slug,
-    postal_code, house_number, house_number_addition,
-    listing_type, furnishing_id,
-    total_rental_price, surface_area, deposit, utilities_included,
-    num_bedrooms, num_rooms, energy_label_id,
-    pets_allowed, smoking_allowed, registration_allowed,
-    min_age, max_age, suitable_for_persons,
-    availability_start, availability_end,
-    detailed_title, detailed_description,
-    thumbnail_url, full_preview_image_url, additional_images,
-    landlord_name, landlord_verified, landlord_response_rate,
-    landlord_response_time, landlord_member_since, landlord_last_seen,
-    landlord_active_listings,
-    create_date, publish_date,
-    is_new_advert, is_top_advert,
-    first_seen_at, last_seen_at
-) VALUES (
-    %(listing_id)s, %(street)s, %(city)s, %(city_slug)s, %(street_slug)s,
-    %(postal_code)s, %(house_number)s, %(house_number_addition)s,
-    %(listing_type)s, %(furnishing_id)s,
-    %(total_rental_price)s, %(surface_area)s, %(deposit)s, %(utilities_included)s,
-    %(num_bedrooms)s, %(num_rooms)s, %(energy_label_id)s,
-    %(pets_allowed)s, %(smoking_allowed)s, %(registration_allowed)s,
-    %(min_age)s, %(max_age)s, %(suitable_for_persons)s,
-    %(availability_start)s, %(availability_end)s,
-    %(detailed_title)s, %(detailed_description)s,
-    %(thumbnail_url)s, %(full_preview_image_url)s, %(additional_images)s,
-    %(landlord_name)s, %(landlord_verified)s, %(landlord_response_rate)s,
-    %(landlord_response_time)s, %(landlord_member_since)s, %(landlord_last_seen)s,
-    %(landlord_active_listings)s,
-    %(create_date)s, %(publish_date)s,
-    %(is_new_advert)s, %(is_top_advert)s,
-    NOW(), NOW()
-)
+_COLUMNS = tuple(_listing_to_params({}))
+# A later, less complete sighting (say a detail page that failed to load) never wipes a value.
+UPSERT_SQL = f"""
+INSERT INTO listings ({", ".join(_COLUMNS)})
+VALUES ({", ".join(f"%({c})s" for c in _COLUMNS)})
 ON CONFLICT (listing_id) DO UPDATE SET
-    total_rental_price = EXCLUDED.total_rental_price,
-    surface_area = EXCLUDED.surface_area,
-    last_seen_at = NOW(),
-    disappeared_at = NULL,
-    updated_at = NOW(),
-    is_new_advert = EXCLUDED.is_new_advert,
-    is_top_advert = EXCLUDED.is_top_advert
+    {", ".join(f"{c} = COALESCE(EXCLUDED.{c}, listings.{c})" for c in _COLUMNS if c != "listing_id")},
+    last_seen_at = NOW(), updated_at = NOW(), disappeared_at = NULL
+"""
+
+
+# v1 stored Amsterdam local times as if they were UTC, rewrote eight indexes on every
+# sighting, and logged one row per minute. This fixes the times and folds the log into hours.
+_MIGRATE_V2 = """
+UPDATE listings SET
+    create_date  = (create_date  AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Amsterdam',
+    publish_date = (publish_date AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Amsterdam';
+DROP INDEX IF EXISTS idx_listings_price, idx_listings_type, idx_listings_city, idx_listings_last_seen,
+    idx_listings_active, idx_listings_surface_area, idx_listings_ai_score, idx_snapshots_captured;
+CREATE TEMP TABLE hourly ON COMMIT DROP AS
+    SELECT min(started_at) AS started_at, max(finished_at) AS finished_at,
+           sum(total_found)::int AS total_found, sum(new_found)::int AS new_found,
+           count(*)::int AS checks, (count(*) FILTER (WHERE errors <> ''))::int AS failed,
+           max(errors) AS errors
+    FROM scrape_runs GROUP BY date_trunc('hour', started_at);
+TRUNCATE scrape_runs RESTART IDENTITY;
+INSERT INTO scrape_runs (started_at, finished_at, total_found, new_found, checks, failed, errors)
+    SELECT * FROM hourly ORDER BY started_at;
 """
 
 
@@ -160,71 +168,116 @@ class Database:
 
     # ── Listings ──
 
-    def load_seen_listing_ids(self) -> set[int]:
-        try:
-            with self._cursor() as cur:
-                cur.execute("SELECT listing_id FROM listings")
-                return {row[0] for row in cur.fetchall()}
-        except Exception as exc:
-            log.warning("load seen listings failed: %s", exc)
-            return set()
+    def known_prices(self) -> dict[int, int]:
+        """Every listing id we have ever stored, with its last known rent."""
+        with self._cursor() as cur:
+            cur.execute("SELECT listing_id, COALESCE(total_rental_price, 0) FROM listings")
+            return dict(cur.fetchall())
 
     def upsert_listing(self, listing: dict) -> None:
-        try:
-            with self._cursor() as cur:
-                cur.execute(UPSERT_SQL, _listing_to_params(listing))
-        except Exception as exc:
-            log.warning("upsert failed for %s: %s", listing.get("listingId"), exc)
-
-    def touch_listings(self, listing_ids: list[int]) -> None:
-        if not listing_ids:
-            return
-        try:
-            with self._cursor() as cur:
+        """Store a listing, plus a history row if its price or size is new or changed."""
+        params = _listing_to_params(listing)
+        with self._cursor() as cur, self._conn.transaction():
+            cur.execute(
+                "SELECT total_rental_price, surface_area FROM listings WHERE listing_id = %(listing_id)s",
+                params,
+            )
+            before = cur.fetchone()
+            cur.execute(UPSERT_SQL, params)
+            now = (params["total_rental_price"], params["surface_area"])
+            if before and now[0] and before != now:
                 cur.execute(
-                    "UPDATE listings SET last_seen_at = NOW(), disappeared_at = NULL "
-                    "WHERE listing_id = ANY(%s)",
-                    (listing_ids,),
+                    "INSERT INTO listing_snapshots (listing_id, total_rental_price, surface_area) "
+                    "VALUES (%s, %s, %s)",
+                    (params["listing_id"], *before),
                 )
-        except Exception as exc:
-            log.warning("touch failed: %s", exc)
-
-    def mark_disappeared(self, minutes: int = 30) -> int:
-        try:
-            with self._cursor() as cur:
-                cur.execute(
-                    "UPDATE listings SET disappeared_at = NOW() "
-                    "WHERE disappeared_at IS NULL "
-                    "  AND last_seen_at < NOW() - make_interval(mins => %s)",
-                    (int(minutes),),
-                )
-                return cur.rowcount or 0
-        except Exception as exc:
-            log.warning("mark disappeared failed: %s", exc)
-            return 0
 
     def update_ai_score(self, listing_id: int, score: int, reasoning: str) -> None:
-        try:
-            with self._cursor() as cur:
-                cur.execute(
-                    "UPDATE listings SET ai_score = %s, ai_score_reasoning = %s WHERE listing_id = %s",
-                    (score, reasoning, listing_id),
-                )
-        except Exception as exc:
-            log.warning("ai_score update failed for %s: %s", listing_id, exc)
+        with self._cursor() as cur:
+            cur.execute(
+                "UPDATE listings SET ai_score = %s, ai_score_reasoning = %s WHERE listing_id = %s",
+                (score, reasoning, listing_id),
+            )
+
+    def untagged(self, limit: int) -> list[dict]:
+        with self._cursor() as cur:
+            cur.execute(
+                "SELECT listing_id, detailed_title, detailed_description, total_rental_price "
+                "FROM listings WHERE tags IS NULL ORDER BY listing_id DESC LIMIT %s",
+                (limit,),
+            )
+            keys = ("listingId", "detailed_title", "detailed_description", "totalRentalPrice")
+            return [dict(zip(keys, row, strict=True)) for row in cur.fetchall()]
+
+    def save_tags(self, tags: dict[int, dict | None]) -> int:
+        rows = [(json.dumps(value), key) for key, value in tags.items() if value is not None]
+        with self._cursor() as cur, self._conn.transaction():
+            cur.executemany("UPDATE listings SET tags = %s WHERE listing_id = %s", rows)
+        return len(rows)
+
+    # ── Sitemap sweep ──
+
+    def listing_states(self) -> dict[int, dict]:
+        with self._cursor() as cur:
+            cur.execute("SELECT listing_id, first_seen_at, disappeared_at, details_at FROM listings")
+            return {
+                row[0]: {"first_seen": row[1], "gone": row[2] is not None, "details_at": row[3]}
+                for row in cur.fetchall()
+            }
+
+    def set_online_status(self, online: list[int], gone: list[int], back: list[int]) -> None:
+        """Rows are only rewritten when something changed, plus one last_seen_at bump a day."""
+        with self._cursor() as cur, self._conn.transaction():
+            cur.execute(
+                "UPDATE listings SET disappeared_at = NOW(), updated_at = NOW() WHERE listing_id = ANY(%s)",
+                (gone,),
+            )
+            cur.execute(
+                "UPDATE listings SET disappeared_at = NULL, last_seen_at = NOW(), updated_at = NOW() "
+                "WHERE listing_id = ANY(%s)",
+                (back,),
+            )
+            cur.execute(
+                "UPDATE listings SET last_seen_at = NOW() "
+                "WHERE listing_id = ANY(%s) AND last_seen_at < NOW() - INTERVAL '20 hours'",
+                (online,),
+            )
+
+    def save_market_snapshot(self, live_total: int, live_by_city: dict, market: dict) -> None:
+        with self._cursor() as cur:
+            cur.execute(
+                "INSERT INTO market_snapshots (day, live_total, live_by_city, search_total, seekers, avg_rent) "
+                "VALUES ((NOW() AT TIME ZONE 'Europe/Amsterdam')::date, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (day) DO UPDATE SET live_total = EXCLUDED.live_total, "
+                "live_by_city = EXCLUDED.live_by_city, "
+                "search_total = COALESCE(EXCLUDED.search_total, market_snapshots.search_total), "
+                "seekers = COALESCE(EXCLUDED.seekers, market_snapshots.seekers), "
+                "avg_rent = COALESCE(EXCLUDED.avg_rent, market_snapshots.avg_rent)",
+                (
+                    live_total,
+                    json.dumps(live_by_city),
+                    market.get("search_total"),
+                    market.get("seekers"),
+                    json.dumps(market["avg_rent"]) if market.get("avg_rent") else None,
+                ),
+            )
+
+    def last_live_total(self) -> int | None:
+        with self._cursor() as cur:
+            cur.execute("SELECT live_total FROM market_snapshots ORDER BY day DESC LIMIT 1")
+            row = cur.fetchone()
+            return row[0] if row else None
 
     # ── Scrape runs ──
 
-    def log_scrape_run(self, total_found: int, new_found: int, error: str | None = None) -> None:
-        try:
-            with self._cursor() as cur:
-                cur.execute(
-                    "INSERT INTO scrape_runs (started_at, finished_at, total_found, new_found, errors) "
-                    "VALUES (NOW(), NOW(), %s, %s, %s)",
-                    (total_found, new_found, error),
-                )
-        except Exception as exc:
-            log.warning("scrape run log failed: %s", exc)
+    def log_hours(self, hours: list[dict]) -> None:
+        with self._cursor() as cur, self._conn.transaction():
+            cur.executemany(
+                "INSERT INTO scrape_runs (started_at, finished_at, total_found, new_found, checks, failed, errors) "
+                "VALUES (to_timestamp(%(start)s), to_timestamp(%(end)s), %(found)s, %(new)s, %(checks)s, "
+                "%(failed)s, %(error)s)",
+                hours,
+            )
 
     # ── Telegram subscribers ──
 
@@ -262,12 +315,32 @@ class Database:
             log.warning("remove subscriber failed: %s", exc)
             return False
 
-    # ── Schema init ──
+    # ── Schema ──
 
-    def init_schema(self, schema_sql: str) -> None:
-        """Execute the schema SQL. Use for first-run bootstrap."""
+    def migrate(self, schema_sql: str) -> None:
+        """Create or upgrade the schema. Safe to run on every start."""
         with self._cursor() as cur:
-            cur.execute(schema_sql)
+            cur.execute("SELECT to_regclass('listings') IS NOT NULL, to_regclass('radar_meta') IS NOT NULL")
+            existing, has_meta = cur.fetchone()
+            version = 0
+            if has_meta:
+                cur.execute("SELECT value FROM radar_meta WHERE key = 'schema_version'")
+                row = cur.fetchone()
+                version = int(row[0]) if row else 0
+            if version >= SCHEMA_VERSION:
+                return
+            with self._conn.transaction():
+                cur.execute(schema_sql)
+                if existing:
+                    log.info("upgrading database to schema version %d", SCHEMA_VERSION)
+                    cur.execute(_MIGRATE_V2)
+                cur.execute(
+                    "INSERT INTO radar_meta VALUES ('schema_version', %s) "
+                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    (str(SCHEMA_VERSION),),
+                )
+            if existing:  # hand the freed space back to the disk; cannot run in a transaction
+                cur.execute("VACUUM (FULL, ANALYZE) listings")
 
     def close(self) -> None:
         if self._conn and not self._conn.closed:

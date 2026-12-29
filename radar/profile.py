@@ -36,6 +36,32 @@ class SearchConfig:
 
 
 @dataclass
+class Tenant:
+    """Who is looking. Listings that explicitly exclude this tenant are stored but not sent."""
+
+    gender: str = "any"  # any | male | female
+    status: str = "any"  # any | student | working
+    age: int = 0  # 0 = don't check
+    needs_registration: bool = False
+    speaks_dutch: bool = True
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Tenant:
+        tenant = cls(
+            gender=str(data.get("gender", cls.gender)),
+            status=str(data.get("status", cls.status)),
+            age=int(data.get("age", cls.age)),
+            needs_registration=bool(data.get("needs_registration", cls.needs_registration)),
+            speaks_dutch=bool(data.get("speaks_dutch", cls.speaks_dutch)),
+        )
+        if tenant.gender not in ("any", "male", "female"):
+            raise ValueError(f"tenant.gender must be any, male or female, not {tenant.gender!r}")
+        if tenant.status not in ("any", "student", "working"):
+            raise ValueError(f"tenant.status must be any, student or working, not {tenant.status!r}")
+        return tenant
+
+
+@dataclass
 class Profile:
     """A search + scoring configuration. Load one per run."""
 
@@ -44,6 +70,7 @@ class Profile:
     search: SearchConfig
     scoring_prompt: str
     source_path: Path | None = None
+    tenant: Tenant = field(default_factory=Tenant)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], source_path: Path | None = None) -> Profile:
@@ -56,6 +83,7 @@ class Profile:
             search=SearchConfig.from_dict(data["search"] or {}),
             scoring_prompt=str(data["scoring_prompt"]),
             source_path=source_path,
+            tenant=Tenant.from_dict(data.get("tenant") or {}),
         )
 
 

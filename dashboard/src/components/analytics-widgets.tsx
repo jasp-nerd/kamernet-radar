@@ -718,10 +718,11 @@ export function EnergyLabelChart({ data }: { data: EnergyStat[] }) {
 
   const labelColor = (id: number | null) => {
     if (id == null) return "rgb(156, 163, 175)";
-    if (id <= 2) return "rgb(34, 197, 94)"; // A++ A+++
-    if (id <= 4) return "rgb(132, 204, 22)"; // A+ A
-    if (id <= 6) return "rgb(234, 179, 8)"; // B C
-    if (id <= 8) return "rgb(249, 115, 22)"; // D E
+    if (id <= 1) return "rgb(156, 163, 175)"; // unknown
+    if (id <= 2) return "rgb(34, 197, 94)"; // A
+    if (id <= 3) return "rgb(132, 204, 22)"; // B
+    if (id <= 5) return "rgb(234, 179, 8)"; // C D
+    if (id <= 6) return "rgb(249, 115, 22)"; // E
     return "rgb(239, 68, 68)"; // F G
   };
 
