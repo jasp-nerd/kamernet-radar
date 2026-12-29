@@ -115,7 +115,7 @@ class Worker:
 
     def _score(self, listings: list[dict]) -> None:
         s = self.settings
-        if not s.openrouter_api_key:
+        if not (s.openrouter_api_key and s.openrouter_model):
             return
         for index, listing in enumerate(listings):
             if index:

@@ -1,6 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
-from radar.worker import count_by_city, plan_sweep
+import pytest
+
+from radar import ai
+from radar.worker import Worker, count_by_city, plan_sweep
 
 NOW = datetime(2026, 12, 29, 12, tzinfo=timezone.utc)
 OLD = NOW - timedelta(days=5)
@@ -39,3 +43,17 @@ def test_plan_sweep():
 def test_count_by_city():
     live = {1: _live(), 2: _live(kind=2), 3: _live(kind=8), 4: _live(city="delft", kind=4)}
     assert count_by_city(live) == {"amsterdam": [1, 1, 0, 1], "delft": [0, 0, 1, 0]}
+
+
+@pytest.mark.parametrize("model, calls", [("some/model", 1), ("", 0)])
+def test_empty_model_turns_off_scoring(monkeypatch, model, calls):
+    seen = []
+    monkeypatch.setattr(ai, "score_listing", lambda *args: seen.append(args) or (80, "fine"))
+    settings = SimpleNamespace(
+        openrouter_api_key="k", openrouter_model=model, openrouter_fallback_model="other"
+    )
+    worker = SimpleNamespace(settings=settings, profile=None, db=None)
+    listing = {"listingId": 1}
+    Worker._score(worker, [listing])
+    assert len(seen) == calls
+    assert ("ai_score" in listing) == bool(calls)
